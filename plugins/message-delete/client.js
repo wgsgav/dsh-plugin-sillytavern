@@ -1,7 +1,7 @@
 return {
   name: 'message-delete',
   apply(ctx) {
-    function forkUndo(seq, sessionId) {
+    function deleteFrom(seq, sessionId) {
       const sessions = ctx.get('sessions');
       if (!sessions || typeof sessions.fork !== 'function' || typeof sessions.open !== 'function') {
         return Promise.reject(new Error('当前环境缺少会话 fork 能力'));
@@ -9,11 +9,15 @@ return {
       return sessions.fork({ sessionId: sessionId, atSeq: seq, increaseTitle: true })
         .then(function (childId) {
           sessions.open(childId);
+          const workspaces = ctx.get('workspaces');
+          if (workspaces && typeof workspaces.archiveSession === 'function') {
+            workspaces.archiveSession(sessionId).catch(function () {});
+          }
           return childId;
         });
     }
 
-    function UndoButton(props) {
+    function DeleteButton(props) {
       const [armed, setArmed] = React.useState(false);
       const [busy, setBusy] = React.useState(false);
       const [error, setError] = React.useState(null);
@@ -30,7 +34,7 @@ return {
         if (!armed) { setArmed(true); setError(null); return; }
         setBusy(true);
         setError(null);
-        forkUndo(props.seq, props.sessionId).catch(function (e) {
+        deleteFrom(props.seq, props.sessionId).catch(function (e) {
           setBusy(false);
           setArmed(false);
           setError(e && e.message ? e.message : String(e));
@@ -41,23 +45,23 @@ return {
           type: 'button',
           className: 'msgdel-btn' + (armed ? ' msgdel-armed' : '') + (busy ? ' msgdel-busy' : ''),
           onClick: onClick,
-        }, busy ? '⏳ 撤销中…' : armed ? '确认撤销?' : props.label),
+        }, busy ? '⏳ 删除中…' : armed ? '确认删除?' : props.label),
         error ? React.createElement('span', { className: 'msgdel-err' }, error) : null,
       );
     }
 
-    function TurnTailUndo(props) {
+    function TurnTailDelete(props) {
       const matched = props.matched;
       if (!matched || typeof matched.seq !== 'number') return null;
-      return React.createElement(UndoButton, {
+      return React.createElement(DeleteButton, {
         seq: matched.seq,
         sessionId: props.sessionId,
-        label: '⏪ 撤销到这里',
-        title: '撤销此回合之后的全部对话：以分支方式实现，原会话保留在会话列表，新会话从这里继续',
+        label: '🗑 删除到此',
+        title: '直接删除此回合之后的全部对话：原会话将被移除(不可恢复), 当前会话从这里继续',
       });
     }
 
-    function AssistantUndo(props) {
+    function AssistantDelete(props) {
       const messageId = props.messageId;
       const seq = props.useSession(function (snap) {
         const chat = snap && snap.chat;
@@ -74,11 +78,11 @@ return {
         return undefined;
       });
       if (typeof seq !== 'number') return null;
-      return React.createElement(UndoButton, {
+      return React.createElement(DeleteButton, {
         seq: seq,
         sessionId: props.sessionId,
-        label: '↩ 撤销此回复及之后',
-        title: '删除这条回复及其后的对话：以分支方式实现，原会话保留，新会话从这条回复之前继续',
+        label: '🗑 删除此回复及之后',
+        title: '直接删除这条回复及其后的对话：原会话将被移除(不可恢复), 当前会话从这条回复之前继续',
       });
     }
 
@@ -91,11 +95,11 @@ return {
           return owner && typeof owner.seq === 'number' ? { seq: owner.seq } : null;
         },
       },
-      (props) => TurnTailUndo(props),
+      (props) => TurnTailDelete(props),
     ));
     slots.inject('conversation.chat.assistant-actions', () => slots.register(
-      { name: 'conversation.chat.assistant-actions', id: 'msgdel-undo', order: 20, label: '撤销' },
-      (props) => AssistantUndo(props),
+      { name: 'conversation.chat.assistant-actions', id: 'msgdel-delete', order: 20, label: '删除' },
+      (props) => AssistantDelete(props),
     ));
 
     styles.insert('.msgdel-wrap { display: inline-flex; align-items: center; gap: 6px; } .msgdel-btn { background: none; border: 1px solid rgba(224, 108, 108, 0.55); color: rgba(240, 160, 160, 0.95); border-radius: 6px; font-size: 11px; line-height: 1.4; padding: 2px 8px; cursor: pointer; } .msgdel-btn:hover { background: rgba(224, 108, 108, 0.12); } .msgdel-armed { background: rgba(224, 108, 108, 0.25); border-color: #e06c6c; color: #ffd7d7; } .msgdel-busy { opacity: 0.7; cursor: wait; } .msgdel-err { font-size: 11px; color: #f3b8b8; }');

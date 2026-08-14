@@ -3,6 +3,7 @@ return {
   apply(ctx) {
     const CARDS_FILE = '.dsh-st-cards.json';
     const ACTIVE_FILE = '.dsh-st-active.json';
+    const BRANCH_FILE = '.dsh-st-branches.json';
 
     let cache = {};
     let activeCache = null;
@@ -144,6 +145,11 @@ return {
       return cardName;
     }
 
+    async function readBranches(fs) {
+      const store = await readJsonFile(fs, BRANCH_FILE);
+      return store && Array.isArray(store.branches) ? store.branches : [];
+    }
+
     harness.handle('st-list-cards', async () => {
       const fs = ctx.get('fs');
       if (!fs) return { ok: false, error: '缺少 fs 服务' };
@@ -202,6 +208,36 @@ return {
           await writeJsonFile(fs, ACTIVE_FILE, { name: '' });
         }
         return { ok: true };
+      } catch (e) {
+        return { ok: false, error: e && e.message ? e.message : String(e) };
+      }
+    });
+
+    harness.handle('st-branch-add', async (args) => {
+      const fs = ctx.get('fs');
+      if (!fs) return { ok: false, error: '缺少 fs 服务' };
+      try {
+        const branches = await readBranches(fs);
+        branches.unshift({
+          parentId: args && args.parentId ? String(args.parentId) : '',
+          childId: args && args.childId ? String(args.childId) : '',
+          label: args && args.label ? String(args.label) : '分支',
+          atSeq: typeof args.atSeq === 'number' ? args.atSeq : null,
+          time: new Date().toISOString().slice(5, 16).replace('T', ' '),
+        });
+        await writeJsonFile(fs, BRANCH_FILE, { version: 1, branches: branches.slice(0, 100) });
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: e && e.message ? e.message : String(e) };
+      }
+    });
+
+    harness.handle('st-branch-list', async () => {
+      const fs = ctx.get('fs');
+      if (!fs) return { ok: false, error: '缺少 fs 服务' };
+      try {
+        const branches = await readBranches(fs);
+        return { ok: true, branches: branches };
       } catch (e) {
         return { ok: false, error: e && e.message ? e.message : String(e) };
       }
